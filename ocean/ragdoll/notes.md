@@ -1,0 +1,8 @@
+- reuse box2d from Impulse Wars
+- torque to joints
+- games lost if head or hand touches the ground
+- head moves freely as well, (what rigidbody is it, ball, or pufferfish texture shape?)
+- action space q w o p (what does it mean exactly)
+- qwop license?
+- can llm do it?
+- how to incenvtivize cool run and not moving with split legs one cm by one cm
