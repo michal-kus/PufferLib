@@ -7,6 +7,7 @@ typedef float obs_t;
 #define NUM_ATNS 4
 #define ACT_SIZES {2, 2, 2, 2}
 #define OBS_SIZE 11
+#define SUBSTEP_DT (1.0f/120.0f)
 
 // World coordinates are in metres, with y increasing downward.
 enum { HIP, SHOULDER, LEFT_KNEE, LEFT_ANKLE, LEFT_TOE, LEFT_ELBOW, LEFT_HAND,
@@ -84,8 +85,8 @@ static void fix_length(Env* env, int i) {
     env->pos[p] = Vector2Add(env->pos[p], Vector2Scale(shift, inv_mass[p]));
 }
 
-// Project an angular spring onto the three particles, sharing its reaction by mass.
-static void bend(Env* env, int i, float target, float strength) {
+// The angle gradients convert torque into forces on the three particles.
+static void move_joint(Env* env, int i, float torque, float lower, float upper) {
     int p = parent[i], r = p == SHOULDER ? HIP : parent[p];
     Vector2 a = Vector2Subtract(env->pos[p], env->pos[r]);
     Vector2 b = Vector2Subtract(env->pos[i], env->pos[p]);
@@ -94,10 +95,12 @@ static void bend(Env* env, int i, float target, float strength) {
     Vector2 gp = Vector2Negate(Vector2Add(gr, gi));
     float mass = inv_mass[r]*Vector2LengthSqr(gr) + inv_mass[p]*Vector2LengthSqr(gp)
                + inv_mass[i]*Vector2LengthSqr(gi);
-    float impulse = strength*wrap_angle(target - joint_angle(env, i))/mass;
-    env->pos[r] = Vector2Add(env->pos[r], Vector2Scale(gr, impulse*inv_mass[r]));
-    env->pos[p] = Vector2Add(env->pos[p], Vector2Scale(gp, impulse*inv_mass[p]));
-    env->pos[i] = Vector2Add(env->pos[i], Vector2Scale(gi, impulse*inv_mass[i]));
+    float angle = joint_angle(env, i);
+    float limit_error = fminf(fmaxf(angle, lower), upper) - angle;
+    float shift = torque*SUBSTEP_DT*SUBSTEP_DT + 0.5f*limit_error/mass;
+    env->pos[r] = Vector2Add(env->pos[r], Vector2Scale(gr, shift*inv_mass[r]));
+    env->pos[p] = Vector2Add(env->pos[p], Vector2Scale(gp, shift*inv_mass[p]));
+    env->pos[i] = Vector2Add(env->pos[i], Vector2Scale(gi, shift*inv_mass[i]));
 }
 
 void puf_step(Env* env) {
@@ -116,16 +119,16 @@ void puf_step(Env* env) {
             Vector2 velocity = Vector2Scale(Vector2Subtract(pos, env->prev[i]), .975f);
             env->prev[i] = pos;
             env->pos[i] = Vector2Add(pos, velocity);
-            env->pos[i].y += 9.81f/(120*120);
+            env->pos[i].y += 9.81f*SUBSTEP_DT*SUBSTEP_DT;
         }
         for (int side = 0; side < 2; side++) {
             int k = side ? RIGHT_KNEE : LEFT_KNEE;
             int sign = side ? -1 : 1;
-            bend(env, k, sign*thigh*.9f, thigh ? .075f : .004f);
-            bend(env, k+1, .8f + sign*calf*.8f, calf ? .09f : .008f);
-            bend(env, k+2, -1.65f - sign*calf*.3f, .12f);
-            bend(env, k+3, -sign*thigh*.85f, .06f);
-            bend(env, k+4, -.85f, .06f);
+            move_joint(env, k, 85.0f*sign*thigh, -1.3f, 1.3f);
+            move_joint(env, k+1, 55.0f*sign*calf, 0.0f, 2.3f);
+            move_joint(env, k+2, -8.0f*sign*calf, -2.4f, -1.0f);
+            move_joint(env, k+3, -12.0f*sign*thigh, -1.4f, 1.4f);
+            move_joint(env, k+4, 0.0f, -2.2f, 0.0f);
         }
         for (int pass = 0; pass < 5; pass++) {
             for (int i = 0; i < POINTS; i++) {
