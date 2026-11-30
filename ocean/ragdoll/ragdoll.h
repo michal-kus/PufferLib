@@ -109,10 +109,11 @@ void puf_step(Env* env) {
     float thigh = agent->actions[0] - agent->actions[1];
     float calf = agent->actions[2] - agent->actions[3];
     float start = env->pos[HIP].x;
+    const float ground_contact_y = -.025f;
     for (int sub = 0; sub < 2; sub++) {
         for (int i = 0; i < POINTS; i++) {
             Vector2 pos = env->pos[i];
-            Vector2 velocity = Vector2Scale(Vector2Subtract(pos, env->prev[i]), .999f);
+            Vector2 velocity = Vector2Scale(Vector2Subtract(pos, env->prev[i]), .975f);
             env->prev[i] = pos;
             env->pos[i] = Vector2Add(pos, velocity);
             env->pos[i].y += 9.81f/(120*120);
@@ -131,10 +132,14 @@ void puf_step(Env* env) {
                 if (i != SHOULDER) fix_length(env, i);
             }
             for (int i = LEFT_KNEE; i < POINTS; i++) {
-                if (env->pos[i].y < -.025f) continue;
-                env->pos[i].y = -.025f;
+                if (env->pos[i].y < ground_contact_y) continue;
+                env->pos[i].y = ground_contact_y;
                 env->pos[i].x += .4f*(env->prev[i].x - env->pos[i].x);
             }
+        }
+        // Ground contact absorbs vertical velocity while preserving horizontal friction.
+        for (int i = LEFT_KNEE; i < POINTS; i++) {
+            if (env->pos[i].y == ground_contact_y) env->prev[i].y = env->pos[i].y;
         }
         if (env->pos[HIP].y >= -.03f || env->pos[SHOULDER].y >= -.03f ||
             head_center(env).y >= -.13f) break;
