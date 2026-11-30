@@ -103,6 +103,12 @@ static void move_joint(Env* env, int i, float torque, float lower, float upper) 
     env->pos[i] = Vector2Add(env->pos[i], Vector2Scale(gi, shift*inv_mass[i]));
 }
 
+static bool fallen(Env* env, float ground_contact_y) {
+    return env->pos[HIP].y >= -.03f || env->pos[SHOULDER].y >= -.03f ||
+           head_center(env).y >= -.13f || env->pos[LEFT_HAND].y >= ground_contact_y ||
+           env->pos[RIGHT_HAND].y >= ground_contact_y;
+}
+
 void puf_step(Env* env) {
     Agent* agent = &env->agents[0];
     if (env->rendering && IsKeyDown(KEY_LEFT_SHIFT)) {
@@ -144,13 +150,11 @@ void puf_step(Env* env) {
         for (int i = LEFT_KNEE; i < POINTS; i++) {
             if (env->pos[i].y == ground_contact_y) env->prev[i].y = env->pos[i].y;
         }
-        if (env->pos[HIP].y >= -.03f || env->pos[SHOULDER].y >= -.03f ||
-            head_center(env).y >= -.13f) break;
+        if (fallen(env, ground_contact_y)) break;
     }
     env->tick++;
     agent->rewards[0] = env->pos[HIP].x - start;
-    agent->terminals[0] = env->pos[HIP].y >= -.03f || env->pos[SHOULDER].y >= -.03f ||
-                          head_center(env).y >= -.13f;
+    agent->terminals[0] = fallen(env, ground_contact_y);
     if (agent->terminals[0]) {
         env->log.score += env->pos[HIP].x;
         env->log.perf += env->pos[HIP].x;
