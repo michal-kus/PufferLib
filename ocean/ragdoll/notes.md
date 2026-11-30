@@ -6,3 +6,5 @@
 - qwop license?
 - can llm do it?
 - how to incenvtivize cool run and not moving with split legs one cm by one cm
+- i keep q w o p inputs even though two are sufficient in theory because o+p cancel or q+w
+- in og qwop there is a hurdle at 50m, idk if i should add it there, maybe later
