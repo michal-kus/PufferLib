@@ -165,7 +165,7 @@ elif [ "$ENV" = "trailer" ]; then
     EXTRA_CFLAGS+=(-DARCHITECTURE_LIB -Iresources)
     STANDALONE=1
     CLANG_WARN+=(-Wno-unused-function)
-elif [ "$ENV" = "impulse_wars" ]; then
+elif [ "$ENV" = "impulse_wars" ] || [ "$ENV" = "ragdoll" ]; then
     SRC_DIR="ocean/$ENV"
     if [ "$MODE" = "web" ]; then BOX2D_NAME='box2d-web'
     elif [ "$PLATFORM" = "Linux" ]; then BOX2D_NAME='box2d-linux-amd64'
@@ -173,11 +173,14 @@ elif [ "$ENV" = "impulse_wars" ]; then
     fi
     BOX2D_URL="https://github.com/capnspacehook/box2d/releases/latest/download"
     download "$BOX2D_NAME" "$BOX2D_URL/$BOX2D_NAME.tar.gz"
-    INCLUDES+=(-I./$BOX2D_NAME/include -I./$BOX2D_NAME/src -I./ocean/impulse_wars -I./vendor/collections-c)
+    INCLUDES+=(-I./$BOX2D_NAME/include -I./$BOX2D_NAME/src)
     LINK_ARCHIVES+=("./$BOX2D_NAME/libbox2d.a")
-    # C++ trainer only: game is C (void*/compound literals), not C++17.
-    if [ -z "${MODE:-}" ] || [ "$MODE" = "native" ] || [ "$MODE" = "profile" ]; then
-        EXTRA_SRC="ocean/impulse_wars/impulse_wars_api.c"
+    if [ "$ENV" = "impulse_wars" ]; then
+        INCLUDES+=(-I./ocean/impulse_wars -I./vendor/collections-c)
+        # C++ trainer only: game is C (void*/compound literals), not C++17.
+        if [ -z "${MODE:-}" ] || [ "$MODE" = "native" ] || [ "$MODE" = "profile" ]; then
+            EXTRA_SRC="ocean/impulse_wars/impulse_wars_api.c"
+        fi
     fi
 elif [ "$ENV" = "nethack" ]; then
     SRC_DIR="ocean/$ENV"
