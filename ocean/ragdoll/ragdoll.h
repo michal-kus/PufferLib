@@ -17,6 +17,28 @@ enum {
     RIGHT_THIGH, RIGHT_SHIN, RIGHT_FOOT, RIGHT_ARM, RIGHT_FOREARM, HEAD, BODY_COUNT
 };
 
+typedef struct {
+    int parent;
+    float start, end, angle, lo, hi, density, radius, brake;
+    bool falls;
+} Part;
+
+static const Part parts[BODY_COUNT] = {
+    // parent       start   end    angle    lo     hi    dens  rad    brake  falls
+    {-1,             0,    -.55f,  .036f,   0,     0,    40,  .080f,  0,     true }, // TORSO
+    {TORSO,          0,     .46f, -.20f,  -1.3f,  1.3f,  25,  .026f,  2.0f,  false}, // LEFT_THIGH
+    {LEFT_THIGH,     0,     .45f,  .08f,   0.0f,  2.3f,  25,  .026f,  2.0f,  false}, // LEFT_SHIN
+    {LEFT_SHIN,    -.05f,   .16f, -PI/2,  -2.2f, -1.1f,  25,  .026f,  0.6f,  false}, // LEFT_FOOT
+    {TORSO,          0,     .29f,  .22f,  -1.4f,  1.4f,  25,  .026f,  0.08f, true }, // LEFT_ARM
+    {LEFT_ARM,       0,     .26f, -.43f,  -2.2f,  0.0f,  25,  .026f,  0.08f, true }, // LEFT_FOREARM
+    {TORSO,          0,     .46f,  .20f,  -1.3f,  1.3f,  25,  .026f,  2.0f,  false}, // RIGHT_THIGH
+    {RIGHT_THIGH,    0,     .45f,  .40f,   0.0f,  2.3f,  25,  .026f,  2.0f,  false}, // RIGHT_SHIN
+    {RIGHT_SHIN,   -.05f,   .16f, -PI/2,  -2.2f, -1.1f,  25,  .026f,  0.6f,  false}, // RIGHT_FOOT
+    {TORSO,          0,     .29f, -.22f,  -1.4f,  1.4f,  25,  .026f,  0.08f, true }, // RIGHT_ARM
+    {RIGHT_ARM,      0,     .26f, -.87f,  -2.2f,  0.0f,  25,  .026f,  0.08f, true }, // RIGHT_FOREARM
+    {TORSO,          0,    -.08f,  .036f, -0.9f,  0.9f,  10,  .100f,  0.3f,  true }, // HEAD
+};
+
 struct Log { float perf, score, episode_length, n; };
 struct Env {
     Log log;
@@ -27,28 +49,9 @@ struct Env {
     b2BodyId bodies[BODY_COUNT];
     b2JointId joints[BODY_COUNT];
     b2Transform start[BODY_COUNT];
-    b2ShapeId fall_shapes[6];
-    float best_x;
     Texture2D head;
     int rendering;
 };
-
-static const int parent[BODY_COUNT] = {-1, TORSO, LEFT_THIGH, LEFT_SHIN, TORSO, LEFT_ARM,
-    TORSO, RIGHT_THIGH, RIGHT_SHIN, TORSO, RIGHT_ARM, TORSO};
-static const float length[BODY_COUNT] = {-.55f, .46f, .45f, .16f, .29f, .26f,
-    .46f, .45f, .16f, .29f, .26f, -.15f};
-static const float initial_angle[BODY_COUNT] = {.036f, -.20f, .08f, -PI/2, .22f, -.43f,
-    .20f, .40f, -PI/2, -.22f, -.87f, .036f};
-static const float lower[] = {-1.3f, 0, -2.2f, -1.4f, -2.2f};
-static const float upper[] = {1.3f, 2.3f, -1.1f, 1.4f, 0};
-
-static b2Vec2 bone_start(int i) {
-    return (b2Vec2){0, i == LEFT_FOOT || i == RIGHT_FOOT ? -.05f : 0};
-}
-
-static b2Vec2 bone_end(int i) {
-    return (b2Vec2){0, length[i]};
-}
 
 static void observe(Env* env) {
     float* obs = env->agents[0].observations;
@@ -59,11 +62,11 @@ static void observe(Env* env) {
     obs[2] = vel.x * .2f;
     obs[3] = vel.y * .2f;
     obs[4] = b2Body_GetAngularVelocity(torso) * .1f;
-    for (int i = LEFT_THIGH; i < BODY_COUNT; i++) {
-        int k = 5 + 2*(i - LEFT_THIGH);
+    for (int i = 1; i < BODY_COUNT; i++) {
+        int k = 5 + 2*(i - 1);
         obs[k] = b2RevoluteJoint_GetAngle(env->joints[i]);
         obs[k + 1] = (b2Body_GetAngularVelocity(env->bodies[i])
-            - b2Body_GetAngularVelocity(env->bodies[parent[i]])) * .1f;
+            - b2Body_GetAngularVelocity(env->bodies[parts[i].parent])) * .1f;
     }
 }
 
@@ -88,59 +91,40 @@ void puf_init(Env* env, Dict* kwargs) {
     body.type = b2_dynamicBody;
     body.angularDamping = .2f;
     shape.filter.groupIndex = -1; // Runner parts collide only with the ground.
-    int fall_count = 0;
-    for (int i = TORSO; i < BODY_COUNT; i++) {
-        int p = parent[i];
-        b2Vec2 anchor = {0, 0};
-        if (i != TORSO && i != LEFT_THIGH && i != RIGHT_THIGH) {
-            anchor = bone_end(p);
-        }
-        body.position = i == TORSO ? (b2Vec2){0, -.95f} : b2TransformPoint(env->start[p], anchor);
-        body.rotation = b2MakeRot(initial_angle[i]);
+    for (int i = 0; i < BODY_COUNT; i++) {
+        Part p = parts[i];
+        b2Vec2 anchor = {0, i == TORSO || i == LEFT_THIGH || i == RIGHT_THIGH ? 0 : parts[p.parent].end};
+        body.position = i == TORSO ? (b2Vec2){0, -.95f} : b2TransformPoint(env->start[p.parent], anchor);
+        body.rotation = b2MakeRot(p.angle);
         env->start[i] = (b2Transform){body.position, body.rotation};
         env->bodies[i] = b2CreateBody(env->world, &body);
 
-        int limb_joint = i >= LEFT_THIGH && i < HEAD ? (i - LEFT_THIGH)%5 : -1;
-        shape.density = i == TORSO ? 40.0f : (i == HEAD ? 10.0f : 25.0f);
-        b2ShapeId part_shape;
+        shape.density = p.density;
         if (i == HEAD) {
-            b2Circle head = {bone_end(i), .13f};
-            part_shape = b2CreateCircleShape(env->bodies[i], &shape, &head);
+            b2Circle head = {{0, p.end}, p.radius};
+            b2CreateCircleShape(env->bodies[i], &shape, &head);
         } else {
-            b2Capsule bone = {bone_start(i), bone_end(i), i == TORSO ? .08f : .026f};
-            part_shape = b2CreateCapsuleShape(env->bodies[i], &shape, &bone);
+            b2Capsule bone = {{0, p.start}, {0, p.end}, p.radius};
+            b2CreateCapsuleShape(env->bodies[i], &shape, &bone);
         }
-        if (i == TORSO || i == HEAD || limb_joint >= 3) {
-            env->fall_shapes[fall_count++] = part_shape;
-        }
-
         if (i == TORSO) continue;
+
         b2RevoluteJointDef joint = b2DefaultRevoluteJointDef();
-        joint.base.bodyIdA = env->bodies[p];
+        joint.base.bodyIdA = env->bodies[p.parent];
         joint.base.bodyIdB = env->bodies[i];
         joint.base.localFrameA = (b2Transform){anchor, b2Rot_identity};
         joint.base.localFrameB = (b2Transform){{0, 0}, b2Rot_identity};
         joint.enableLimit = true;
-        joint.lowerAngle = i == HEAD ? -.9f : lower[limb_joint];
-        joint.upperAngle = i == HEAD ? .9f : upper[limb_joint];
-        if (limb_joint == 0 || limb_joint == 1) {
-            joint.enableMotor = true; // Active QWOP hip and knee motors.
-        } else if (limb_joint == 2 || i == HEAD) {
-            joint.enableSpring = true; // Passive ankle/neck posture spring.
-            joint.targetAngle = i == HEAD ? 0.0f : -PI/2;
-            joint.hertz = i == HEAD ? 3.0f : 4.0f;
-            joint.dampingRatio = .7f;
-        } else {
-            joint.enableMotor = true; // Passive light friction on arms/elbows.
-            joint.maxMotorTorque = .08f;
-        }
+        joint.lowerAngle = p.lo;
+        joint.upperAngle = p.hi;
+        joint.enableMotor = true;
+        joint.maxMotorTorque = p.brake;
         env->joints[i] = b2CreateRevoluteJoint(env->world, &joint);
     }
 }
 
 void puf_reset(Env* env) {
     env->tick = 0;
-    env->best_x = 0.0f;
     for (int i = 0; i < BODY_COUNT; i++) b2Body_Disable(env->bodies[i]);
     for (int i = 0; i < BODY_COUNT; i++) {
         b2BodyId body = env->bodies[i];
@@ -152,19 +136,20 @@ void puf_reset(Env* env) {
     observe(env);
 }
 
-static void drive_motor(Env* env, int i, float input, float speed, float torque, float brake) {
+static void drive(Env* env, int i, float input, float speed) {
     b2RevoluteJoint_SetMotorSpeed(env->joints[i], input*speed);
-    b2RevoluteJoint_SetMaxMotorTorque(env->joints[i], input != 0 ? torque : brake);
+    b2RevoluteJoint_SetMaxMotorTorque(env->joints[i], input != 0 ? 12.0f : parts[i].brake);
 }
 
 static bool fallen(Env* env) {
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < BODY_COUNT; i++) {
+        if (!parts[i].falls) continue;
         b2ContactData contacts[4];
-        int count = b2Shape_GetContactData(env->fall_shapes[i], contacts, 4);
+        int count = b2Body_GetContactData(env->bodies[i], contacts, 4);
         for (int c = 0; c < count; c++) {
             for (int p = 0; p < contacts[c].manifold.pointCount; p++) {
-                b2ManifoldPoint point = contacts[c].manifold.points[p];
-                if (point.separation <= 0 || point.normalImpulse > 0) return true;
+                b2ManifoldPoint pt = contacts[c].manifold.points[p];
+                if (pt.separation <= 0 || pt.normalImpulse > 0) return true;
             }
         }
     }
@@ -180,28 +165,18 @@ void puf_step(Env* env) {
     float thigh = agent->actions[0] - agent->actions[1];
     float calf = agent->actions[2] - agent->actions[3];
     float start = b2Body_GetPosition(env->bodies[TORSO]).x;
-    for (int side = 0; side < 2; side++) {
-        int hip = side ? RIGHT_THIGH : LEFT_THIGH;
-        float sign = side ? -1.0f : 1.0f;
-        drive_motor(env, hip, sign*thigh, 4.0f, 12.0f, 2.0f);
-        drive_motor(env, hip + 1, sign*calf, 5.0f, 12.0f, 2.0f);
-    }
+    drive(env, LEFT_THIGH,   thigh, 4.0f);
+    drive(env, RIGHT_THIGH, -thigh, 4.0f);
+    drive(env, LEFT_SHIN,    calf,  5.0f);
+    drive(env, RIGHT_SHIN,  -calf,  5.0f);
     b2World_Step(env->world, 1.0f/60.0f, 4);
     env->tick++;
 
     float distance = b2Body_GetPosition(env->bodies[TORSO]).x;
-    float vx = b2Body_GetLinearVelocity(env->bodies[TORSO]).x;
-    float reward = distance - start;
-    if (distance > env->best_x) {
-        float speed = fminf(fmaxf(vx, 0.0f), 10.0f);
-        reward += .05f*(distance - env->best_x)*speed;
-        env->best_x = distance;
-    }
     bool fell = fallen(env);
     bool done = fell || distance >= FINISH_DISTANCE ||
         distance < MIN_DISTANCE || env->tick >= MAX_STEPS;
-    if (fell) reward -= 2.0f;
-    agent->rewards[0] = reward;
+    agent->rewards[0] = (distance - start) - (fell ? 2.0f : 0.0f);
     agent->terminals[0] = done;
     if (done) {
         env->log.score += distance;
@@ -212,8 +187,10 @@ void puf_step(Env* env) {
     } else observe(env);
 }
 
+#define RENDER_SCALE 150.0f
+
 static Vector2 screen_pos(float hip_x, b2Vec2 pos) {
-    return (Vector2){320 + 150*(pos.x - hip_x), 350 + 150*pos.y};
+    return (Vector2){320 + RENDER_SCALE*(pos.x - hip_x), 350 + RENDER_SCALE*pos.y};
 }
 
 void puf_render(Env* env) {
@@ -236,16 +213,23 @@ void puf_render(Env* env) {
         DrawLine(x, m == (int)FINISH_DISTANCE ? 200 : 350, x, 358, col);
         DrawText(TextFormat("%d m", m), x, 360, 14, col);
     }
-    for (int i = BODY_COUNT - 1; i >= 0; i--) {
+    for (int i = HEAD - 1; i >= 0; i--) {
         b2BodyId body = env->bodies[i];
-        Vector2 start = screen_pos(hip_x, b2Body_GetWorldPoint(body, bone_start(i)));
-        Vector2 end = screen_pos(hip_x, b2Body_GetWorldPoint(body, bone_end(i)));
-        DrawLineEx(start, end, 6, i >= RIGHT_THIGH && i <= RIGHT_FOREARM ? DARKGRAY : RAYWHITE);
+        Vector2 a = screen_pos(hip_x, b2Body_GetWorldPoint(body, (b2Vec2){0, parts[i].start}));
+        Vector2 b = screen_pos(hip_x, b2Body_GetWorldPoint(body, (b2Vec2){0, parts[i].end}));
+        float r = parts[i].radius * RENDER_SCALE;
+        Color col = i >= RIGHT_THIGH && i <= RIGHT_FOREARM ? DARKGRAY : RAYWHITE;
+        DrawLineEx(a, b, 2 * r, col);
+        DrawCircleV(a, r, col);
+        DrawCircleV(b, r, col);
     }
     b2BodyId head_body = env->bodies[HEAD];
-    Vector2 head = screen_pos(hip_x, b2Body_GetWorldPoint(head_body, bone_end(HEAD)));
+    Vector2 head = screen_pos(hip_x, b2Body_GetWorldPoint(head_body, (b2Vec2){0, parts[HEAD].end}));
+    // Visible pufferfish height is ~89/128 of the tile; scale it to match the head circle diameter.
+    float head_size = 2 * parts[HEAD].radius * RENDER_SCALE * (128.0f / 89.0f);
     DrawTexturePro(env->head, (Rectangle){0, 0, 128, 128},
-                   (Rectangle){head.x, head.y, 44, 44}, (Vector2){22, 22},
+                   (Rectangle){head.x, head.y, head_size, head_size},
+                   (Vector2){head_size / 2, head_size / 2},
                    b2Rot_GetAngle(b2Body_GetRotation(head_body))*RAD2DEG, WHITE);
     const char* labels[] = {"Q", "W", "O", "P"};
     for (int i = 0; i < NUM_ATNS; i++) {
