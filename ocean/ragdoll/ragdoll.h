@@ -26,17 +26,17 @@ typedef struct {
 static const Part parts[BODY_COUNT] = {
     // parent       start   end    angle    lo     hi    dens  rad    brake  falls
     {-1,             0,    -.55f,  .036f,   0,     0,    40,  .080f,  0,     true }, // TORSO
-    {TORSO,          0,     .46f, -.20f,  -1.3f,  1.3f,  25,  .026f,  2.0f,  false}, // LEFT_THIGH
-    {LEFT_THIGH,     0,     .45f,  .08f,   0.0f,  2.3f,  25,  .026f,  2.0f,  false}, // LEFT_SHIN
-    {LEFT_SHIN,    -.05f,   .16f, -PI/2,  -2.2f, -1.1f,  25,  .026f,  0.6f,  false}, // LEFT_FOOT
-    {TORSO,          0,     .29f,  .22f,  -1.4f,  1.4f,  25,  .026f,  0.08f, true }, // LEFT_ARM
-    {LEFT_ARM,       0,     .26f, -.43f,  -2.2f,  0.0f,  25,  .026f,  0.08f, true }, // LEFT_FOREARM
-    {TORSO,          0,     .46f,  .20f,  -1.3f,  1.3f,  25,  .026f,  2.0f,  false}, // RIGHT_THIGH
-    {RIGHT_THIGH,    0,     .45f,  .40f,   0.0f,  2.3f,  25,  .026f,  2.0f,  false}, // RIGHT_SHIN
-    {RIGHT_SHIN,   -.05f,   .16f, -PI/2,  -2.2f, -1.1f,  25,  .026f,  0.6f,  false}, // RIGHT_FOOT
-    {TORSO,          0,     .29f, -.22f,  -1.4f,  1.4f,  25,  .026f,  0.08f, true }, // RIGHT_ARM
-    {RIGHT_ARM,      0,     .26f, -.87f,  -2.2f,  0.0f,  25,  .026f,  0.08f, true }, // RIGHT_FOREARM
-    {TORSO,          0,    -.08f,  .036f, -0.9f,  0.9f,  10,  .100f,  0.3f,  true }, // HEAD
+    {TORSO,          0,     .46f, -.20f,  -1.3f,  1.3f,  25,  .026f,  1.0f,  false}, // LEFT_THIGH
+    {LEFT_THIGH,     0,     .45f,  .08f,   0.0f,  2.3f,  25,  .026f,  1.0f,  false}, // LEFT_SHIN
+    {LEFT_SHIN,    -.05f,   .16f, -PI/2,  -2.2f, -1.1f,  25,  .026f,  0,     false}, // LEFT_FOOT
+    {TORSO,          0,     .29f,  .22f,  -1.4f,  1.4f,  12,  .026f,  0.08f, true }, // LEFT_ARM
+    {LEFT_ARM,       0,     .26f, -.43f,  -2.2f,  0.0f,  12,  .026f,  0.08f, true }, // LEFT_FOREARM
+    {TORSO,          0,     .46f,  .20f,  -1.3f,  1.3f,  25,  .026f,  1.0f,  false}, // RIGHT_THIGH
+    {RIGHT_THIGH,    0,     .45f,  .40f,   0.0f,  2.3f,  25,  .026f,  1.0f,  false}, // RIGHT_SHIN
+    {RIGHT_SHIN,   -.05f,   .16f, -PI/2,  -2.2f, -1.1f,  25,  .026f,  0,     false}, // RIGHT_FOOT
+    {TORSO,          0,     .29f, -.22f,  -1.4f,  1.4f,  12,  .026f,  0.08f, true }, // RIGHT_ARM
+    {RIGHT_ARM,      0,     .26f, -.87f,  -2.2f,  0.0f,  12,  .026f,  0.08f, true }, // RIGHT_FOREARM
+    {TORSO,          0,    -.08f,  .036f, -0.9f,  0.9f,  10,  .100f,  0,     true }, // HEAD
 };
 
 struct Log { float perf, score, episode_length, n; };
@@ -117,8 +117,15 @@ void puf_init(Env* env, Dict* kwargs) {
         joint.enableLimit = true;
         joint.lowerAngle = p.lo;
         joint.upperAngle = p.hi;
-        joint.enableMotor = true;
-        joint.maxMotorTorque = p.brake;
+        if (i == LEFT_FOOT || i == RIGHT_FOOT || i == HEAD) {
+            joint.enableSpring = true;
+            joint.targetAngle = i == HEAD ? 0.0f : -PI/2;
+            joint.hertz = i == HEAD ? 4.0f : 5.0f;
+            joint.dampingRatio = .7f;
+        } else {
+            joint.enableMotor = true;
+            joint.maxMotorTorque = p.brake;
+        }
         env->joints[i] = b2CreateRevoluteJoint(env->world, &joint);
     }
 }
@@ -136,9 +143,9 @@ void puf_reset(Env* env) {
     observe(env);
 }
 
-static void drive(Env* env, int i, float input, float speed) {
+static void drive(Env* env, int i, float input, float speed, float torque) {
     b2RevoluteJoint_SetMotorSpeed(env->joints[i], input*speed);
-    b2RevoluteJoint_SetMaxMotorTorque(env->joints[i], input != 0 ? 12.0f : parts[i].brake);
+    b2RevoluteJoint_SetMaxMotorTorque(env->joints[i], input != 0 ? torque : parts[i].brake);
 }
 
 static bool fallen(Env* env) {
@@ -165,18 +172,20 @@ void puf_step(Env* env) {
     float thigh = agent->actions[0] - agent->actions[1];
     float calf = agent->actions[2] - agent->actions[3];
     float start = b2Body_GetPosition(env->bodies[TORSO]).x;
-    drive(env, LEFT_THIGH,   thigh, 4.0f);
-    drive(env, RIGHT_THIGH, -thigh, 4.0f);
-    drive(env, LEFT_SHIN,    calf,  5.0f);
-    drive(env, RIGHT_SHIN,  -calf,  5.0f);
+    drive(env, LEFT_THIGH,   thigh, 5.5f, 30.0f);
+    drive(env, RIGHT_THIGH, -thigh, 5.5f, 30.0f);
+    drive(env, LEFT_ARM,    -thigh, 3.0f,  1.2f);
+    drive(env, RIGHT_ARM,    thigh, 3.0f,  1.2f);
+    drive(env, LEFT_SHIN,    calf,  6.5f, 30.0f);
+    drive(env, RIGHT_SHIN,  -calf,  6.5f, 30.0f);
+    b2World_EnableWarmStarting(env->world, env->tick > 0);
     b2World_Step(env->world, 1.0f/60.0f, 4);
     env->tick++;
 
     float distance = b2Body_GetPosition(env->bodies[TORSO]).x;
-    bool fell = fallen(env);
-    bool done = fell || distance >= FINISH_DISTANCE ||
+    bool done = fallen(env) || distance >= FINISH_DISTANCE ||
         distance < MIN_DISTANCE || env->tick >= MAX_STEPS;
-    agent->rewards[0] = (distance - start) - (fell ? 2.0f : 0.0f);
+    agent->rewards[0] = distance - start;
     agent->terminals[0] = done;
     if (done) {
         env->log.score += distance;
@@ -187,10 +196,8 @@ void puf_step(Env* env) {
     } else observe(env);
 }
 
-#define RENDER_SCALE 150.0f
-
 static Vector2 screen_pos(float hip_x, b2Vec2 pos) {
-    return (Vector2){320 + RENDER_SCALE*(pos.x - hip_x), 350 + RENDER_SCALE*pos.y};
+    return (Vector2){320 + 150*(pos.x - hip_x), 350 + 150*pos.y};
 }
 
 void puf_render(Env* env) {
@@ -217,19 +224,12 @@ void puf_render(Env* env) {
         b2BodyId body = env->bodies[i];
         Vector2 a = screen_pos(hip_x, b2Body_GetWorldPoint(body, (b2Vec2){0, parts[i].start}));
         Vector2 b = screen_pos(hip_x, b2Body_GetWorldPoint(body, (b2Vec2){0, parts[i].end}));
-        float r = parts[i].radius * RENDER_SCALE;
-        Color col = i >= RIGHT_THIGH && i <= RIGHT_FOREARM ? DARKGRAY : RAYWHITE;
-        DrawLineEx(a, b, 2 * r, col);
-        DrawCircleV(a, r, col);
-        DrawCircleV(b, r, col);
+        DrawLineEx(a, b, 6, i >= RIGHT_THIGH && i <= RIGHT_FOREARM ? DARKGRAY : RAYWHITE);
     }
     b2BodyId head_body = env->bodies[HEAD];
     Vector2 head = screen_pos(hip_x, b2Body_GetWorldPoint(head_body, (b2Vec2){0, parts[HEAD].end}));
-    // Visible pufferfish height is ~89/128 of the tile; scale it to match the head circle diameter.
-    float head_size = 2 * parts[HEAD].radius * RENDER_SCALE * (128.0f / 89.0f);
     DrawTexturePro(env->head, (Rectangle){0, 0, 128, 128},
-                   (Rectangle){head.x, head.y, head_size, head_size},
-                   (Vector2){head_size / 2, head_size / 2},
+                   (Rectangle){head.x, head.y, 44, 44}, (Vector2){22, 22},
                    b2Rot_GetAngle(b2Body_GetRotation(head_body))*RAD2DEG, WHITE);
     const char* labels[] = {"Q", "W", "O", "P"};
     for (int i = 0; i < NUM_ATNS; i++) {

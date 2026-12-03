@@ -187,7 +187,7 @@ elif [ "$ENV" = "ragdoll" ]; then
     fi
     BOX2D_URL="https://github.com/capnspacehook/box2d/releases/latest/download"
     download "$BOX2D_NAME" "$BOX2D_URL/$BOX2D_NAME.tar.gz"
-    INCLUDES+=(-I./$BOX2D_NAME/include -I./$BOX2D_NAME/src)
+    INCLUDES+=(-I./$BOX2D_NAME/include)
     LINK_ARCHIVES+=("./$BOX2D_NAME/libbox2d.a")
 elif [ "$ENV" = "nethack" ]; then
     SRC_DIR="ocean/$ENV"

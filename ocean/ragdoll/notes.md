@@ -8,3 +8,5 @@
 - how to incenvtivize cool run and not moving with split legs one cm by one cm
 - i keep q w o p inputs even though two are sufficient in theory because o+p cancel or q+w
 - in og qwop there is a hurdle at 50m, idk if i should add it there, maybe later
+- in og qwop pressing q/w does apply a light shoulder motor. So qwop doesnt move only thighs and calves. this is done to make it be able to walk naturally. in this sim it does so as well
+- similar envs: Walker2d in MuJoCo (Gymnasium) and walker:run from DeepMind Control Suite
