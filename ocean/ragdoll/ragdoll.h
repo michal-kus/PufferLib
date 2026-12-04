@@ -23,7 +23,7 @@ typedef struct {
     bool falls;
 } Part;
 
-static const Part parts[BODY_COUNT] = {
+Part parts[BODY_COUNT] = {
     // parent       start   end    angle    lo     hi    dens  rad    brake  falls
     {-1,             0,    -.55f,  .036f,   0,     0,    40,  .080f,  0,     true }, // TORSO
     {TORSO,          0,     .46f, -.20f,  -1.3f,  1.3f,  25,  .026f,  1.0f,  false}, // LEFT_THIGH
@@ -53,7 +53,7 @@ struct Env {
     int rendering;
 };
 
-static void observe(Env* env) {
+void observe(Env* env) {
     float* obs = env->agents[0].observations;
     b2BodyId torso = env->bodies[TORSO];
     b2Vec2 vel = b2Body_GetLinearVelocity(torso);
@@ -76,10 +76,7 @@ void puf_init(Env* env, Dict* kwargs) {
     world.gravity = (b2Vec2){0, 9.81f};
     world.enableSleep = false;
     env->world = b2CreateWorld(&world);
-    if (B2_IS_NULL(env->world)) {
-        fprintf(stderr, "Ragdoll ran out of Box2D worlds. Reduce vec.total_agents.\n");
-        exit(EXIT_FAILURE);
-    }
+    assert(!B2_IS_NULL(env->world));
 
     b2BodyDef body = b2DefaultBodyDef();
     b2ShapeDef shape = b2DefaultShapeDef();
@@ -107,7 +104,9 @@ void puf_init(Env* env, Dict* kwargs) {
             b2Capsule bone = {{0, p.start}, {0, p.end}, p.radius};
             b2CreateCapsuleShape(env->bodies[i], &shape, &bone);
         }
-        if (i == TORSO) continue;
+        if (i == TORSO) {
+            continue;
+        }
 
         b2RevoluteJointDef joint = b2DefaultRevoluteJointDef();
         joint.base.bodyIdA = env->bodies[p.parent];
@@ -132,7 +131,9 @@ void puf_init(Env* env, Dict* kwargs) {
 
 void puf_reset(Env* env) {
     env->tick = 0;
-    for (int i = 0; i < BODY_COUNT; i++) b2Body_Disable(env->bodies[i]);
+    for (int i = 0; i < BODY_COUNT; i++) {
+        b2Body_Disable(env->bodies[i]);
+    }
     for (int i = 0; i < BODY_COUNT; i++) {
         b2BodyId body = env->bodies[i];
         b2Body_SetTransform(body, env->start[i].p, env->start[i].q);
@@ -143,31 +144,18 @@ void puf_reset(Env* env) {
     observe(env);
 }
 
-static void drive(Env* env, int i, float input, float speed, float torque) {
+void drive(Env* env, int i, float input, float speed, float torque) {
     b2RevoluteJoint_SetMotorSpeed(env->joints[i], input*speed);
     b2RevoluteJoint_SetMaxMotorTorque(env->joints[i], input != 0 ? torque : parts[i].brake);
-}
-
-static bool fallen(Env* env) {
-    for (int i = 0; i < BODY_COUNT; i++) {
-        if (!parts[i].falls) continue;
-        b2ContactData contacts[4];
-        int count = b2Body_GetContactData(env->bodies[i], contacts, 4);
-        for (int c = 0; c < count; c++) {
-            for (int p = 0; p < contacts[c].manifold.pointCount; p++) {
-                b2ManifoldPoint pt = contacts[c].manifold.points[p];
-                if (pt.separation <= 0 || pt.normalImpulse > 0) return true;
-            }
-        }
-    }
-    return false;
 }
 
 void puf_step(Env* env) {
     Agent* agent = &env->agents[0];
     if (env->rendering && IsKeyDown(KEY_LEFT_SHIFT)) {
         int keys[] = {KEY_Q, KEY_W, KEY_O, KEY_P};
-        for (int i = 0; i < NUM_ATNS; i++) agent->actions[i] = IsKeyDown(keys[i]);
+        for (int i = 0; i < NUM_ATNS; i++) {
+            agent->actions[i] = IsKeyDown(keys[i]);
+        }
     }
     float thigh = agent->actions[0] - agent->actions[1];
     float calf = agent->actions[2] - agent->actions[3];
@@ -183,8 +171,24 @@ void puf_step(Env* env) {
     env->tick++;
 
     float distance = b2Body_GetPosition(env->bodies[TORSO]).x;
-    bool done = fallen(env) || distance >= FINISH_DISTANCE ||
+    bool done = distance >= FINISH_DISTANCE ||
         distance < MIN_DISTANCE || env->tick >= MAX_STEPS;
+    for (int i = 0; !done && i < BODY_COUNT; i++) {
+        if (!parts[i].falls) {
+            continue;
+        }
+        b2ContactData contacts[4];
+        int count = b2Body_GetContactData(env->bodies[i], contacts, 4);
+        for (int c = 0; !done && c < count; c++) {
+            for (int p = 0; p < contacts[c].manifold.pointCount; p++) {
+                b2ManifoldPoint pt = contacts[c].manifold.points[p];
+                if (pt.separation <= 0 || pt.normalImpulse > 0) {
+                    done = true;
+                    break;
+                }
+            }
+        }
+    }
     agent->rewards[0] = distance - start;
     agent->terminals[0] = done;
     if (done) {
@@ -193,10 +197,12 @@ void puf_step(Env* env) {
         env->log.episode_length += env->tick;
         env->log.n++;
         puf_reset(env);
-    } else observe(env);
+    } else {
+        observe(env);
+    }
 }
 
-static Vector2 screen_pos(float hip_x, b2Vec2 pos) {
+Vector2 screen_pos(float hip_x, b2Vec2 pos) {
     return (Vector2){320 + 150*(pos.x - hip_x), 350 + 150*pos.y};
 }
 
@@ -207,17 +213,21 @@ void puf_render(Env* env) {
         env->head = LoadTexture("resources/shared/puffers_128.png");
         env->rendering = 1;
     }
-    if (IsKeyDown(KEY_ESCAPE)) exit(0);
-    if (IsKeyPressed(KEY_TAB)) ToggleFullscreen();
+    if (IsKeyDown(KEY_ESCAPE)) {
+        exit(0);
+    }
+    if (IsKeyPressed(KEY_TAB)) {
+        ToggleFullscreen();
+    }
     BeginDrawing();
     ClearBackground((Color){6, 24, 24, 255});
     DrawLine(0, 350, 800, 350, LIGHTGRAY);
     float hip_x = b2Body_GetPosition(env->bodies[TORSO]).x;
-    int metre = (int)floorf(hip_x);
+    int metre = floorf(hip_x);
     for (int m = metre - 2; m <= metre + 4; m++) {
-        int x = (int)screen_pos(hip_x, (b2Vec2){(float)m, 0}).x;
-        Color col = m == (int)FINISH_DISTANCE ? GOLD : LIGHTGRAY;
-        DrawLine(x, m == (int)FINISH_DISTANCE ? 200 : 350, x, 358, col);
+        int x = screen_pos(hip_x, (b2Vec2){m, 0}).x;
+        Color col = m == FINISH_DISTANCE ? GOLD : LIGHTGRAY;
+        DrawLine(x, m == FINISH_DISTANCE ? 200 : 350, x, 358, col);
         DrawText(TextFormat("%d m", m), x, 360, 14, col);
     }
     for (int i = HEAD - 1; i >= 0; i--) {
@@ -229,8 +239,8 @@ void puf_render(Env* env) {
     b2BodyId head_body = env->bodies[HEAD];
     Vector2 head = screen_pos(hip_x, b2Body_GetWorldPoint(head_body, (b2Vec2){0, parts[HEAD].end}));
     DrawTexturePro(env->head, (Rectangle){0, 0, 128, 128},
-                   (Rectangle){head.x, head.y, 44, 44}, (Vector2){22, 22},
-                   b2Rot_GetAngle(b2Body_GetRotation(head_body))*RAD2DEG, WHITE);
+        (Rectangle){head.x, head.y, 44, 44}, (Vector2){22, 22},
+        b2Rot_GetAngle(b2Body_GetRotation(head_body))*RAD2DEG, WHITE);
     const char* labels[] = {"Q", "W", "O", "P"};
     for (int i = 0; i < NUM_ATNS; i++) {
         Color col = env->agents[0].actions[i] > .5f ? GOLD : DARKGRAY;
